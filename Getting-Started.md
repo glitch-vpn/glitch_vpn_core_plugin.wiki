@@ -27,9 +27,20 @@ core.onStatsChanged.listen((s) => print('${s.downloadBytes}/${s.uploadBytes}'));
 core.onServerSelectionChanged.listen((s) => print('via ${s.selected?.displayName}'));
 core.onExternalIpChanged.listen((ip) => print('${ip.ipv4} / ${ip.ipv6}'));
 
+// The Android notification's words, in your app's language.
+const texts = VpnNotificationTexts(
+  title: 'My VPN',
+  channel: 'Connection status',
+  connecting: 'Connecting…',
+  connected: 'Connected',
+  disconnecting: 'Disconnecting…',
+  disconnectAction: 'Disconnect',
+);
+
 await core.connect(
   engine: VpnEngine.xray,
   config: 'vless://…',                     // a share link; awg takes INI or awg://
+  notification: texts,
   routing: const VpnRouting(
     tiers: [
       VpnRoutingTier(
@@ -84,9 +95,12 @@ routing: const VpnRouting(
 Matchers: `geoip:cn`, `geosite:category-ads-all`, `domain:example.com` (the
 zone and its subdomains), `full:exact.host`, `keyword:str`, `regexp:expr`,
 `process:App.exe`, or a bare IP/CIDR. Plus `localNetworksDirect`,
-`disableIPv6` and `disableUDP` as switches above every tier. A country that
-should bypass the tunnel is a `geoip:<cc>` entry in a tier's `direct` list;
-there is no separate country option.
+`disableIPv6` and `disableUDP` as switches above every tier. On Android, IPv6
+goes through the tunnel unless `disableIPv6` is set, and is then blocked rather
+than let past it. awg reads only this switch of the routing, and it changes
+the tunnel only on Android. A country that should bypass the tunnel is a
+`geoip:<cc>` entry in a tier's `direct` list; there is no separate country
+option.
 
 Geo matchers need geoip.dat/geosite.dat — you supply them, see below.
 
@@ -94,9 +108,37 @@ Geo matchers need geoip.dat/geosite.dat — you supply them, see below.
 
 **Android.** The plugin runs the tunnel in a foreground service with a live
 notification and can disconnect from it headlessly. Ask for the notification
-permission (`requestNotificationPermission`) and set the notification texts via
-`configure`. The whole app package is excluded from the VPN, so in-app HTTP
-does not traverse the tunnel — this is why the exit IP is resolved core-side.
+permission (`requestNotificationPermission`). The notification's words are the
+app's: `connect(notification: VpnNotificationTexts(...))` carries them, and
+`updateNotification` changes them or the line under the title mid-session.
+The whole app package is excluded from the VPN, so in-app HTTP does not
+traverse the tunnel — this is why the exit IP is resolved core-side.
+
+Android also starts the tunnel by itself: always-on (at boot, when the user
+switches it on, after an app update) and a restart after the app's process
+died. No app session asked for that tunnel, so the plugin hands it to the
+handler the app registered, which reconnects or declines:
+
+```dart
+@pragma('vm:entry-point')
+Future<void> onSystemStart(VpnSystemStart start) async {
+  // A background isolate, no UI: read the last selection, then connect.
+  await GlitchVpnCore.instance.connect(
+    engine: engine,
+    config: link,
+    notification: texts,
+  );
+}
+
+await GlitchVpnCore.registerSystemStartHandler(onSystemStart);   // once, at startup
+```
+
+The handler runs in the UI's isolate when one is up, and otherwise in a fresh
+one with none of the UI's state, so it calls `configure()` itself. With no
+handler registered, or one that returns without connecting, the service stops
+instead of holding a tunnel with no engine behind it.
+`GlitchVpnCore.alwaysOn()` reads the always-on and lockdown switches while a
+tunnel runs.
 
 **Windows.** TUN mode needs elevation. `ensureAdmin()` first looks for the
 `GlitchVpnCore` system service that the core release ships: with it installed,
@@ -121,6 +163,7 @@ the engine at the directory:
 await core.connect(
   engine: VpnEngine.xray,
   config: link,
+  notification: texts,
   geoAssetsDir: r'C:\ProgramData\myapp\geo',   // absolute path
 );
 ```
