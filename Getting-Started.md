@@ -7,8 +7,11 @@ dependencies:
   glitch_vpn_core:
     git:
       url: https://github.com/glitch-vpn/glitch_vpn_core_plugin.git
-      ref: v0.1.1
+      ref: <commit>                        # a full commit hash from main
 ```
+
+No version of the plugin is tagged yet, so pin a commit from `main` until one
+is; a branch name moves under you.
 
 The native library is not in git. `flutter build` downloads the release pinned
 in the plugin's `pubspec.yaml` and bundles it — nothing to install by hand.
@@ -46,6 +49,17 @@ Several links in one `config` (newline-separated) make a balancer pool; pick a
 strategy with `balancerStrategy` and let `onServerSelectionChanged` tell the UI
 which server won.
 
+`connect()` throws a `PlatformException` when the start is refused, and its
+`code` says why; the method lists them all. `BUSY` leaves the session in
+progress and its status alone. Every other refusal also sets `onStatusChanged`
+to error: for the plugin's own checks (`ENGINE_NOT_IN_BUILD`,
+`UNSUPPORTED_STRATEGY`, `ELEVATION_REQUIRED`, ...) the status reason is the
+exception's message; for Android's codes (`DENIED`, ...) and the engines'
+`*_START_FAILED` the exception keeps its source's message, and the status
+names the platform's code or the core's result. A start the core accepts can still fail afterwards — a bad link,
+missing geo files, a failed handshake — and that failure arrives on
+`onStatusChanged` only.
+
 `initialize()` does no network I/O and no work you have to sequence around. It
 also restores state: called over a tunnel that is still up — after a hot
 restart, an app relaunch, or against the Windows service — it replays the
@@ -70,7 +84,9 @@ routing: const VpnRouting(
 Matchers: `geoip:cn`, `geosite:category-ads-all`, `domain:example.com` (the
 zone and its subdomains), `full:exact.host`, `keyword:str`, `regexp:expr`,
 `process:App.exe`, or a bare IP/CIDR. Plus `localNetworksDirect`,
-`disableIPv6` and `disableUDP` as switches above every tier.
+`disableIPv6` and `disableUDP` as switches above every tier. A country that
+should bypass the tunnel is a `geoip:<cc>` entry in a tier's `direct` list;
+there is no separate country option.
 
 Geo matchers need geoip.dat/geosite.dat — you supply them, see below.
 
@@ -85,8 +101,9 @@ does not traverse the tunnel — this is why the exit IP is resolved core-side.
 **Windows.** TUN mode needs elevation. `ensureAdmin()` first looks for the
 `GlitchVpnCore` system service that the core release ships: with it installed,
 the tunnel runs without a UAC prompt; without it, the process relaunches
-elevated. Installing the service is the app installer's job. Debug builds
-always take the UAC route.
+elevated. The build puts `glitch_vpn_core_service.exe` next to the app's
+executable; installing it as the service is the app installer's job. Debug
+builds always take the UAC route.
 
 **Linux.** TUN via the native adapter; same API, no service.
 
@@ -115,10 +132,18 @@ a folder picker on Windows if you want the user to choose.
 
 ## What else is there
 
-`measurePings(links)` for url-test latency without connecting;
+`measurePings(links)` for url-test latency without connecting (a link that
+fails carries its own `error`; a run the core refuses throws `PING_FAILED`);
 `listInstalledApps` / `appIcons` / `pickExecutable` for building a
 split-tunneling picker; `setConnectionInspector` for a per-connection event
 stream; `setLogsVerbosity` and `setMemoryLimit`; `availableEngines()` to hide
-what a given build does not contain.
+what a given build does not contain; `getCoreVersions()` for the engines'
+versions, where `xrayCore`, `amneziawg` and `mihomo` are each null for an engine
+the build lacks.
+
+Log lines arrive on `onLogsChanged` once `setLogsVerbosity` turns them on. Each
+`VpnLog` carries `at` (the core's time, in UTC), `level` (a `VpnLogLevel`),
+`component` (the engine or subsystem that wrote it, empty when none) and
+`message`. A connection event's `at` is the core's time too.
 
 The app under `example/` exercises the whole API and doubles as a test client.
