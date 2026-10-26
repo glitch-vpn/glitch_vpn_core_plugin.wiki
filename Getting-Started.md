@@ -7,11 +7,11 @@ dependencies:
   glitch_vpn_core:
     git:
       url: https://github.com/glitch-vpn/glitch_vpn_core_plugin.git
-      ref: <commit>                        # a full commit hash from main
+      ref: v0.2.0
 ```
 
-No version of the plugin is tagged yet, so pin a commit from `main` until one
-is; a branch name moves under you.
+Pin a release tag; a branch name moves under you. Each tag carries the core
+release it was built against.
 
 The native library is not in git. `flutter build` downloads the release pinned
 in the plugin's `pubspec.yaml` and bundles it — nothing to install by hand.
@@ -35,6 +35,13 @@ const texts = VpnNotificationTexts(
   connected: 'Connected',
   disconnecting: 'Disconnecting…',
   disconnectAction: 'Disconnect',
+  byteUnits: VpnByteUnits(
+    bytes: 'B',
+    kilobytes: 'KB',
+    megabytes: 'MB',
+    gigabytes: 'GB',
+    terabytes: 'TB',
+  ),
 );
 
 await core.connect(
@@ -109,8 +116,13 @@ Geo matchers need geoip.dat/geosite.dat — you supply them, see below.
 **Android.** The plugin runs the tunnel in a foreground service with a live
 notification and can disconnect from it headlessly. Ask for the notification
 permission (`requestNotificationPermission`). The notification's words are the
-app's: `connect(notification: VpnNotificationTexts(...))` carries them, and
-`updateNotification` changes them or the line under the title mid-session.
+app's, the traffic counter's units among them:
+`connect(notification: VpnNotificationTexts(...))` carries them, and
+`updateNotification` changes them or the line under the title mid-session. The
+counter shows the app's own network traffic since the tunnel came up: the
+engine's, proxied and direct alike, with the protocols' overhead, and anything
+else the app fetches meanwhile, such as a subscription refresh.
+`onStatsChanged` counts the proxied traffic only.
 The whole app package is excluded from the VPN, so in-app HTTP does not
 traverse the tunnel — this is why the exit IP is resolved core-side.
 
@@ -168,10 +180,14 @@ await core.connect(
 );
 ```
 
-Empty falls back to the engine default, which exists on desktop (beside the
-core binary) but not on Android. With geo rules and no usable files the connect
-fails loudly — nothing is downloaded behind your back. `pickDirectory()` opens
-a folder picker on Windows if you want the user to choose.
+The directory is also mihomo's home for the session, where it keeps its
+`cache.db`, so the engine has to be able to write there. Empty falls back to
+the engine default: the directory of the core binary on Windows, and on
+Android a private directory of the app's that holds no geo files. Linux has no
+default, so mihomo there needs the path on every connect. With geo rules and no
+usable files the connect fails loudly — nothing is downloaded behind your back.
+`pickDirectory()` opens a folder picker on Windows if you want the user to
+choose.
 
 ## What else is there
 
@@ -185,8 +201,11 @@ versions, where `xrayCore`, `amneziawg` and `mihomo` are each null for an engine
 the build lacks.
 
 Log lines arrive on `onLogsChanged` once `setLogsVerbosity` turns them on. Each
-`VpnLog` carries `at` (the core's time, in UTC), `level` (a `VpnLogLevel`),
+`VpnLog` carries `at` (the core's time, in UTC), `level` (a `VpnLogLevel`:
+debug, info, warn, error or fatal, as the engine that wrote the line gave it),
 `component` (the engine or subsystem that wrote it, empty when none) and
-`message`. A connection event's `at` is the core's time too.
+`message`. A connection event's `at` is the core's time too; its `inbound` is
+the listener the connection arrived on, and a connection a block rule refused
+arrives with `status: rejected`.
 
 The app under `example/` exercises the whole API and doubles as a test client.
