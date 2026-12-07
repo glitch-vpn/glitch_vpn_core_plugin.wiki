@@ -7,7 +7,7 @@ dependencies:
   glitch_vpn_core:
     git:
       url: https://github.com/glitch-vpn/glitch_vpn_core_plugin.git
-      ref: v0.2.42
+      ref: v0.2.43
 ```
 
 Pin a release tag; a branch name moves under you. Each tag carries the core
@@ -267,6 +267,16 @@ what a given build does not contain; `getCoreVersions()` for the engines'
 versions and the core's own (`core`, its release tag; null for a core older
 than the one that reports it, and on Windows the build of the client DLL).
 `xrayCore` and `mihomo` are each null for an engine the build lacks.
+
+`checkLinks(links, fingerprint:)` asks which engine can build each link. It
+does not dial or start an engine, it runs in the calling process on every
+platform, and it does not need `initialize()`. `fingerprint` is the pool's.
+Each result has an `xray` and a `mihomo` verdict: `carried` is the pool, and
+`laterHop` is a named hop after the first, which can be true when `carried`
+is false because a hop keeps the link's own fingerprint. A carried link
+comes back as `LinkCheckCode.none` with an empty `wire`; a code this plugin
+does not name is `LinkCheckCode.unknown` and `wire` still holds the core's
+text. A request the core refuses throws `LINK_CHECK_FAILED`.
 
 Log lines arrive on `onLogsChanged` once `setLogsVerbosity` turns them on. Each
 `VpnLog` carries `at` (the core's time, in UTC), `level` (a `VpnLogLevel`:
