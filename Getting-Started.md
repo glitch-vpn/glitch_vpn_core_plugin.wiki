@@ -72,11 +72,14 @@ which server won.
 progress and its status alone. Every other refusal also sets `onStatusChanged`
 to error: for the plugin's own checks (`ENGINE_NOT_IN_BUILD`,
 `UNSUPPORTED_STRATEGY`, `ELEVATION_REQUIRED`, ...) the status reason is the
-exception's message; for Android's codes (`DENIED`, ...) and the engines'
+exception's message; for Android's codes (`DENIED`, `CONSENT_CLOSED_AT_ONCE`,
+...) and the engines'
 `*_START_FAILED` the exception keeps its source's message, and the status
-names the platform's code or the core's result. A start the core accepts can still fail afterwards — a bad link,
-missing geo files, a failed handshake — and that failure arrives on
-`onStatusChanged` only.
+names the platform's code or the core's result. `CONSENT_CLOSED_AT_ONCE` is
+the consent activity finishing cancelled within a second, which is another
+app set as always-on VPN. A cancel after that second stays `DENIED`. A start
+the core accepts can still fail afterwards — a bad link, missing geo files,
+a failed handshake — and that failure arrives on `onStatusChanged` only.
 
 `initialize()` does no network I/O and no work you have to sequence around. It
 also restores state: called over a tunnel that is still up — after a hot
@@ -166,11 +169,19 @@ The whole app package is excluded from the VPN, so in-app HTTP does not
 traverse the tunnel — this is why the exit IP is resolved core-side.
 
 `registerDisconnectPressedHandler` runs for the notification's Disconnect
-and when Android revokes the VPN. The stored handler is a top-level or
-static function marked `@pragma('vm:entry-point')`: the plugin keeps its
-callback handle and calls it when no isolate is up, including a system
-start's isolate, so the app can record that the user stopped the tunnel.
-Without the pragma a release build finds nothing and disconnects on its own.
+and when Android revokes the VPN. The handler takes a `VpnDisconnectSource`:
+`notification` is the notification's Disconnect, `takenOver` is a VPN
+network that is the default after the revoke (another VPN app established
+its own), and `revoked` is the wait ending with no VPN network as the
+default: none within two seconds, or one on the first look that then
+dropped. That is the user turning the VPN off, and also another VPN that
+excludes this app, so its network cannot be seen. A source this version
+does not name is `notification`. The stored handler is a top-level or
+static function marked
+`@pragma('vm:entry-point')`: the plugin keeps its callback handle and calls
+it when no isolate is up, including a system start's isolate, and passes
+the same source, so the app can record why the tunnel stopped. Without the
+pragma a release build finds nothing and disconnects on its own.
 Registering a closure clears a handle stored earlier, and the closure runs
 only in the isolate that registered it. The handler should disconnect. If it
 returns with the session still up, throws, or runs longer than 8 seconds,
@@ -213,9 +224,15 @@ tunnel runs.
 
 `vpnPermissionGranted` is whether this app may open a tunnel without asking:
 true, false, or null when the op cannot be read. `requestVpnPermission`
-shows the consent dialog. `batteryState` is `unrestricted`, `restricted` or
-`optimized`, or null when Android does not answer. Off Android the
-permission read is true and the battery state is unrestricted.
+shows the consent dialog and answers `granted`, `refused`, or `closedAtOnce`.
+`closedAtOnce` is the dialog finishing cancelled within a second of opening,
+which Android does when another app is the always-on VPN; a later cancel is
+`refused`. A second call is `refused` only while a dialog this method opened
+is still up, and a call with no activity attached is `refused` too. An answer
+that is not one of the three is `refused`. `batteryState`
+is `unrestricted`, `restricted` or `optimized`, or null when Android does not
+answer. Off Android the permission read is true, the request is `granted`,
+and the battery state is unrestricted.
 
 **Windows.** TUN mode needs elevation. `ensureAdmin()` first looks for the
 `GlitchVpnCore` system service that the core release ships: with it installed,
