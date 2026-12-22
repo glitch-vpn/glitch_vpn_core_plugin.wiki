@@ -62,12 +62,19 @@ Anything session-scoped that the UI can see (server selection, external IP)
 resets on disconnect, on error and at the start of a new connect. Missing that
 is how a new session shows the previous one's data.
 
+## Merging
+
+A change, a release commit included, reaches `main` through a pull request and
+the merge queue (`gh pr merge --rebase`). Both CI jobs run on the pull request
+and again on the commit the queue puts on `main`; a tag goes on that commit.
+
 ## Bumping the core
 
 Tag the core, let its CI publish the release, then move
 `libglitchcore_version` **and** `libglitchcore_sha256` in `pubspec.yaml` in the
 same commit, and copy the core's `THIRD_PARTY_GO_MODULES.txt` at that tag into
-`assets/` (CI compares it with the release). New opts keys only work against the core that reads them; shipping
+`assets/` (CI compares it with the release, and the release archive with
+`libglitchcore_sha256`). New opts keys only work against the core that reads them; shipping
 the plugin first means those settings are silently ignored.
 
 ## Working with LLM assistance
