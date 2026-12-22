@@ -7,7 +7,7 @@ dependencies:
   glitch_vpn_core:
     git:
       url: https://github.com/glitch-vpn/glitch_vpn_core_plugin.git
-      ref: v0.2.55
+      ref: v0.2.56
 ```
 
 Pin a release tag; a branch name moves under you. Each tag carries the core
@@ -135,6 +135,15 @@ duration and last exit address. Connections closed by the change stay closed.
 If the previous configuration cannot start either, the change fails with
 reason `restore`, the status becomes `error` and
 `connect()` throws `SWAP_RESTORE_FAILED`.
+
+Import `package:glitch_vpn_core/vpn_session_change_channel.dart` and switch on
+the `VpnSessionChange` from `onSessionChange`. The steps are
+`VpnSessionChangeSwitching`, `VpnSessionChangeSwitched` and
+`VpnSessionChangeFailed`. Only the failed step carries a
+`VpnSessionChangeReason` and optional `text`. Its `reason.endsSession` is true
+for `restore` and `interface`. Only `start` makes
+`reason.leavesPreviousSessionRunning` true. Both predicates are false for
+`superseded` because the later request determines the outcome.
 
 Each step carries a request ID. A replay reports the active engine, the open
 change and the latest outcome together (event 511). If neither the events nor
