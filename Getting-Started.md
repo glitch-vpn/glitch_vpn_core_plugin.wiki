@@ -7,7 +7,7 @@ dependencies:
   glitch_vpn_core:
     git:
       url: https://github.com/glitch-vpn/glitch_vpn_core_plugin.git
-      ref: v0.2.56
+      ref: v0.2.57
 ```
 
 Pin a release tag; a branch name moves under you. Each tag carries the core
@@ -197,9 +197,10 @@ and the previous session's server, exit IP and stats are cleared as it starts.
 Only the Android service closes a descriptor: in step 3, in step 5, and at the
 end of the session that holds it. Such an end is a disconnect, an engine's
 failure, a replace that failed, the notification's Disconnect or a revoke left
-unanswered, or 30 seconds after step 1 with no new session. An end carries the
-number of its session, and the service ignores one that names an earlier
-session.
+unanswered, or 30 seconds after step 1 with no new session. An end the service
+makes because nobody else did also asks the core to stop the session's engine.
+An end carries the number of its session, and the service ignores one that names
+an earlier session.
 
 A replace that fails at any of these steps ends as a connect that fails: the
 status says `error`, once, and nothing is left running. `disconnect()` during a
@@ -303,11 +304,11 @@ notification and support headless Disconnect after the app is swiped away.
 Ask for notification permission with `requestNotificationPermission`. Pass
 the app's title, other texts and traffic units to
 `connect(notification: VpnNotificationTexts(...))`.
-A process that dies with a tunnel up is usually not restarted: Android keeps
-its service, and the notification with it, until the app's process starts again.
-The plugin then stops that service, whether the app or its quick settings tile
-started the process. The notification's own Disconnect takes it down too. A
-service that runs, is starting or waits for Android to restart it is left alone.
+When a process dies with a session up, Android takes the notification away and
+restarts the service about a second later, with the reason `restart` (below). A
+maker's Android can refuse the restart, for example to an app without its
+autostart permission; the notification goes all the same. A service Android left
+behind with no process is stopped when the app's process next starts.
 `updateNotification` changes them or the line under the title mid-session. The
 counter shows this app's network traffic since the session started, including
 proxied and direct engine traffic, protocol overhead and app fetches.
@@ -359,8 +360,7 @@ returns with the session still up, throws, or runs longer than 8 seconds,
 the plugin disconnects itself. Null clears the handle.
 
 Android can also start the service itself. Always-on requests a VPN tunnel,
-and Android restarts a proxy session's service after its process dies. It usually
-does not restart the service of a process that died with a tunnel up. Boot after the
+and Android restarts a session's service after its process dies. Boot after the
 first unlock and package replacement can start it if the app enables
 start-with-system. The plugin passes the reason to the app's registered
 handler so it can reconnect or decline. A quick settings tile or a launcher
@@ -389,6 +389,44 @@ leaves the foreground at once, and a `connect()` the handler makes later throws
 `SYSTEM_START_CANCELLED`, which is not a failure and leaves the status as it
 was. The registered disconnect handler still runs, and the plugin does not
 disconnect after it. A start asked after the cancel runs its handler as usual.
+A handler that stores a choice before it connects, for example that a session is
+wanted, asks `systemStartStands()` just before it writes: false means that the
+start was cancelled, and that it should return.
+When Android gives the VPN to another app while the handler is still preparing,
+`connect()` throws `SYSTEM_START_CANCELLED` from that moment. The service stops and
+the disconnect handler runs once the source is known, within two seconds.
+
+The app can be opened while the handler's isolate is still at work. From then on
+the core's events go to the UI's isolate, and back to the handler's when the
+UI's engine is destroyed. The handler's isolate still gets `connected` for the
+start it made. When that start ends any other way, or the UI connects a session
+of its own, the handler's engine is destroyed, and code that waits for the
+status does not run on. A disconnect handler that runs in that isolate is
+waited for first.
+
+A `restart` does not take the VPN from another app: with any VPN network up, a
+tunnel's `connect()` throws `ANOTHER_VPN_ACTIVE`. Android does not tell whose
+network it is, so a VPN in a work profile counts too. Where the other VPN shows
+no network yet, or the user has withdrawn the consent, it throws `TUN_ERROR`; no
+consent dialog opens. If the session of a restart was not connected for 60
+seconds and the process dies again, the service stops without running the
+handler, until a session is started any other way.
+
+A session the user ended does not come back, wherever in the disconnect the
+process dies: the plugin stores the end when the notification's Disconnect
+reaches its service, when Android says it took the VPN away, and when
+`disconnect()` is called, before that waits for a `connect()` under way. A
+quick action pressed while a restart is preparing makes it a `quickAction`.
+
+A quick action pressed while a session is being disconnected waits for the end
+of that session and then runs the handler. `phase` goes from `Disconnecting` to
+`Connecting`, without `Idle`. Several presses are one start. Another Disconnect,
+from the notification or `disconnect()`, takes it back, and so does another VPN
+taking over. It is dropped too when the core refuses the stop or does not
+finish it in time. An app's disconnect handler that calls `disconnect()` in the UI's isolate
+after the press counts as another Disconnect. Over a session that nobody is
+ending, a quick action does nothing, and any other start does nothing in both
+cases.
 
 `start` is `alwaysOn`, `restart`, `boot`, `update` or `quickAction`. An unknown reason is
 always-on. The handler runs in the UI's isolate when one is up, and
